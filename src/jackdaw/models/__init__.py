@@ -4,13 +4,22 @@ from __future__ import annotations
 
 import torch
 
-from jackdaw.models.bigram import BigramLanguageModel
 from jackdaw.models.transformer import TransformerLanguageModel
+
+
+def __getattr__(name: str):
+    if name == "BigramLanguageModel":
+        from jackdaw.models.bigram import BigramLanguageModel
+
+        return BigramLanguageModel
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 def build_model(model_cfg: dict, vocab_size: int, generator: torch.Generator | None = None) -> torch.nn.Module:
     kind = model_cfg["type"]
     if kind == "bigram":
+        from jackdaw.models.bigram import BigramLanguageModel
+
         return BigramLanguageModel(vocab_size, init_std=model_cfg.get("init_std", 0.02), generator=generator)
     if kind == "transformer":
         return TransformerLanguageModel(
