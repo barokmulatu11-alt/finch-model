@@ -1,0 +1,60 @@
+# Stage B pipeline check: the same bigram model, but over BPE tokens instead of characters.
+# A "bigram" over subword tokens sees more text per prediction (e.g. " the" -> " house"),
+# but has V*V = 1024*1024 ≈ 1M parameters to learn from ~590k training tokens,
+# so overfitting becomes possible: watch the validation curve.
+experiment_name: bigram_bpe1024
+seed: 1337
+
+data:
+  train_path: data/processed/train.txt
+  val_path: data/processed/val.txt
+
+tokenizer:
+  type: bpe
+  vocab_size: 1024
+  special_tokens: ["<eos>"]
+  min_frequency: 2
+  path: experiments/tokenizers/bpe_1024/tokenizer.json   # loaded if present (checksum-verified), else trained
+
+model:
+  type: bigram
+  init_std: 0.02
+
+training:
+  device: cpu
+  num_threads: 4
+  batch_size: 32
+  context_length: 64
+  max_steps: 6000
+  log_interval: 250
+  eval_interval: 250
+  eval_iters: 50
+  checkpoint_interval: 1000
+  grad_clip: 1.0
+  early_stopping:
+    enabled: true
+    patience: 4
+    min_delta: 0.001
+
+optimizer:
+  type: adamw
+  lr: 0.01
+  betas: [0.9, 0.999]
+  eps: 1.0e-8
+  weight_decay: 0.01
+
+lr_schedule:
+  type: constant
+  warmup_steps: 0
+  min_lr: 0.001
+
+generation:
+  prompt: "The"            # no trailing space: with BPE the space belongs to the NEXT word (" house")
+  max_new_tokens: 150
+  temperature: 1.0
+  top_k: null
+  seed: 7
+
+paths:
+  checkpoint_dir: checkpoints/bigram_bpe1024
+  experiment_dir: experiments/bigram_bpe1024

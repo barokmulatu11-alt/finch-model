@@ -1,0 +1,68 @@
+# Finch 2.0, stage 1 (language pretraining), FULL run (after the pilot is reviewed). NOT STARTED: requires approval.
+# Random initialisation, Simple English Wikipedia (dataset pretrain-wiki-v1), 20M tokens.
+# Design: docs/08_finch_chat_design.md. Next stage: configs/finch_2_0_chat.yaml.
+experiment_name: finch_2_0_pretrain
+model_id: finch-2.0-base
+seed: 42
+
+data:
+  format: tokens
+  train_path: data/pretrain_wiki_v1/tokens/vocab_2048/train.bin
+  val_path: data/pretrain_wiki_v1/tokens/vocab_2048/val.bin
+
+tokenizer:
+  type: bpe
+  path: experiments/tokenizers/bpe_chat_v1/vocab_2048/tokenizer.json
+  sha256: cf16eb7d607a79b164e553c4a8672221076b277383f48e7c9b9ec702238902a6
+
+model:
+  type: transformer
+  d_model: 256
+  n_heads: 8                 # 8 heads x 32 dims
+  n_layers: 6
+  context_length: 256        # ~ 3-5 short conversation turns
+  d_ff: 1024
+  dropout: 0.1
+  tie_weights: true
+  init_std: 0.02
+  attention: sdpa            # same function as the explicit reference (tested); never stores T x T maps
+
+training:
+  device: cpu
+  num_threads: 8
+  batch_size: 4              # micro-batch (4 x 256 tokens; measured peak ~0.93 GB process memory)
+  grad_accum_steps: 4        # 4 x 256 x 4 = 4,096 tokens per optimizer step
+  context_length: 256
+  max_steps: 4883            # 4883 x 4,096 = 20.0M tokens
+  log_interval: 50
+  eval_interval: 250
+  eval_iters: 20
+  checkpoint_interval: 250
+  grad_clip: 1.0
+  early_stopping:
+    enabled: true
+    patience: 6
+    min_delta: 0.001
+
+optimizer:
+  type: adamw
+  lr: 1.2e-3                 # best of 3e-4 / 6e-4 / 1.2e-3 in the 300-step probe (docs/09 section 7)
+  betas: [0.9, 0.95]
+  eps: 1.0e-8
+  weight_decay: 0.01
+
+lr_schedule:
+  type: cosine
+  warmup_steps: 500
+  min_lr: 1.2e-4
+
+generation:
+  prompt: "The capital of France is"
+  max_new_tokens: 60
+  temperature: 0.7
+  top_k: 40
+  seed: 7
+
+paths:
+  checkpoint_dir: checkpoints/finch_2_0_pretrain
+  experiment_dir: experiments/finch_2_0_pretrain

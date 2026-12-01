@@ -1,0 +1,72 @@
+# Finch-6M-Base Pretraining Configuration (F7 Authorized Pilot / Full Run)
+# Random initialization, F6 V2 corpus (85% FineWeb-Edu / 15% TinyStories, 126,079,228 exact tokens).
+# No pretrained weights. Isolated output directories.
+experiment_name: finch_6m_base_v1
+model_id: finch-6m-base
+seed: 1337
+
+data:
+  format: jsonl
+  train_path: data/finch/f6_v2/train.jsonl
+  val_path: data/finch/f6_v2/val.jsonl
+  text_field: text
+  add_eos: true
+  cache_dir: data/finch/f6_v2_tokens/finch_chat_v1_4096_f6v2
+
+tokenizer:
+  type: bpe
+  path: experiments/tokenizers/finch_chat_v1_4096_f6v2/tokenizer.json
+  sha256: f993c3f42ca32e7171531580c105c6dc7785901f4664d3c531a6b9c839a4e24b
+
+model:
+  type: transformer
+  d_model: 256               # embedding / residual stream width
+  n_heads: 8                 # 8 heads x 32 dims
+  n_layers: 6
+  context_length: 512
+  d_ff: 1024                 # 4 x d_model
+  dropout: 0.1
+  tie_weights: true
+  init_std: 0.02
+  attention: sdpa
+
+training:
+  device: cuda
+  precision: bf16
+  num_threads: 4
+  batch_size: 16
+  grad_accum_steps: 1        # 16 * 512 = 8,192 tokens per optimizer step
+  context_length: 512
+  max_steps: 15390           # 15390 * 8,192 = 126,074,880 tokens (~1 epoch over 126,079,228 exact tokens)
+  log_interval: 50
+  eval_interval: 250
+  eval_iters: 20
+  checkpoint_interval: 250
+  grad_clip: 1.0
+  early_stopping:
+    enabled: false
+    patience: 6
+    min_delta: 0.001
+
+optimizer:
+  type: adamw
+  lr: 6.0e-4
+  betas: [0.9, 0.95]
+  eps: 1.0e-8
+  weight_decay: 0.01
+
+lr_schedule:
+  type: cosine
+  warmup_steps: 500
+  min_lr: 6.0e-5
+
+generation:
+  prompt: "Once upon a time"
+  max_new_tokens: 60
+  temperature: 0.7
+  top_k: 40
+  seed: 7
+
+paths:
+  checkpoint_dir: checkpoints/finch_6m_base_v1
+  experiment_dir: experiments/finch_6m_base_v1

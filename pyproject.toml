@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "jackdaw"
+version = "0.1.0"
+description = "Jackdaw: an educational language model built and trained from scratch on CPU."
+requires-python = ">=3.11"
+dependencies = ["torch", "numpy", "matplotlib", "pyyaml"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

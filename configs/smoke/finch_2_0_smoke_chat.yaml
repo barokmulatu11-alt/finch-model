@@ -1,0 +1,69 @@
+# SMOKE TEST ONLY: proves the chat pipeline end to end (packed masked data -> training ->
+# checkpoint -> chat generation with <|end|> -> provenance). Tiny model, throwaway tokenizer
+# (scripts/smoke_tokenizer.py). Not a Finch model; never served.
+experiment_name: finch_2_0_smoke_chat
+model_id: smoke-not-a-model
+seed: 42
+
+data:
+  format: chat
+  train_path: data/chat_v1/train.jsonl
+  val_path: data/chat_v1/val.jsonl
+  system_prompt: "You are Finch, a small AI assistant made by Barok Labs."
+
+tokenizer:
+  type: bpe
+  path: experiments/smoke/tokenizer_chat512.json
+  sha256: 1dd21de0e6d90e0d96cb538e769ffced59f829a3f82cf810ef11339004673ea9
+
+model:
+  type: transformer
+  d_model: 64
+  n_heads: 2
+  n_layers: 2
+  context_length: 256
+  d_ff: 256
+  dropout: 0.0
+  tie_weights: true
+  init_std: 0.02
+  attention: sdpa
+
+training:
+  device: cpu
+  num_threads: 4
+  batch_size: 8
+  grad_accum_steps: 2
+  context_length: 256
+  max_steps: 300
+  log_interval: 50
+  eval_interval: 100
+  eval_iters: 10
+  checkpoint_interval: 100
+  grad_clip: 1.0
+  early_stopping:
+    enabled: false
+    patience: 4
+    min_delta: 0.001
+
+optimizer:
+  type: adamw
+  lr: 3.0e-3
+  betas: [0.9, 0.95]
+  eps: 1.0e-8
+  weight_decay: 0.01
+
+lr_schedule:
+  type: cosine
+  warmup_steps: 30
+  min_lr: 3.0e-4
+
+generation:
+  chat_prompts: ["Hi!", "What is your name?", "What is 23 + 41?", "What time is it?"]
+  max_new_tokens: 40
+  temperature: 0.7
+  top_k: 40
+  seed: 7
+
+paths:
+  checkpoint_dir: checkpoints/smoke/finch_2_0_smoke_chat
+  experiment_dir: experiments/smoke/finch_2_0_smoke_chat

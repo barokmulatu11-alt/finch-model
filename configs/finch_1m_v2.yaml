@@ -1,0 +1,67 @@
+# Dataset v2 control: Finch ~1M architecture (940,800 parameters) on Dataset v2 (BPE-1024).
+# Fixed-compute-budget comparison against configs/finch_5m_v2.yaml (10,240,000 sampled tokens).
+experiment_name: finch_1m_v2
+seed: 1337
+
+data:
+  train_path: data/processed_v2/train.txt
+  val_path: data/processed_v2/val.txt
+
+tokenizer:
+  type: bpe
+  vocab_size: 1024
+  special_tokens: ["<eos>"]
+  min_frequency: 2
+  path: experiments/tokenizers/v2/bpe_1024/tokenizer.json
+
+model:
+  type: transformer
+  d_model: 128               # embedding / residual stream width
+  n_heads: 4                 # 4 heads x 32 dims
+  n_layers: 4
+  context_length: 128        # tokens (≈ 356 characters at 2.785 chars/token)
+  d_ff: 512                  # feed-forward hidden width (4 x d_model)
+  dropout: 0.1
+  tie_weights: true          # output layer reuses the token embedding matrix
+  init_std: 0.02
+
+training:
+  device: cpu
+  num_threads: 8
+  batch_size: 32
+  context_length: 128
+  max_steps: 2500            # 2500 * 32 * 128 = 10,240,000 sampled tokens (~10.88 tok/param)
+  log_interval: 50
+  eval_interval: 250
+  eval_iters: 30
+  checkpoint_interval: 250
+  grad_clip: 1.0
+  early_stopping:
+    enabled: true
+    patience: 6
+    min_delta: 0.001
+
+optimizer:
+  type: adamw
+  lr: 3.0e-4
+  betas: [0.9, 0.999]
+  eps: 1.0e-8
+  weight_decay: 0.01
+
+lr_schedule:
+  type: cosine               # warm up, then decay along a half cosine to min_lr
+  warmup_steps: 200
+  min_lr: 3.0e-5
+
+generation:
+  prompt: "Elizabeth"
+  max_new_tokens: 150
+  temperature: 0.7
+  top_k: 20
+  top_p: 1.0
+  repetition_penalty: 1.15
+  seed: 7
+
+paths:
+  checkpoint_dir: checkpoints/finch_1m_v2
+  experiment_dir: experiments/finch_1m_v2

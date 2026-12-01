@@ -1,0 +1,8 @@
+# CPU-only PyTorch. Install with:
+#   python -m pip install -r requirements.txt --extra-index-url https://download.pytorch.org/whl/cpu
+# Versions are the ones Milestone 1 was verified with (Python 3.13.17, Windows 11).
+torch==2.15.0+cpu
+numpy==2.5.5
+matplotlib==3.11.2
+PyYAML==6.0.4
+pytest==9.2.0

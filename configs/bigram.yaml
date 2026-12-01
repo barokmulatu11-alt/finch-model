@@ -1,0 +1,56 @@
+# Stage A: character-level bigram language model.
+# Every value here can be changed without touching model or trainer code,
+# or overridden on the command line:  --set training.max_steps=500
+experiment_name: bigram_char
+seed: 1337
+
+data:
+  train_path: data/processed/train.txt
+  val_path: data/processed/val.txt
+
+tokenizer:
+  type: character            # built from the TRAINING split only
+  special_tokens: ["<unk>", "<eos>"]
+
+model:
+  type: bigram
+  init_std: 0.02             # weights ~ Normal(0, 0.02^2): near-uniform predictions at step 0
+
+training:
+  device: cpu
+  num_threads: 4             # leave cores free for the rest of the laptop
+  batch_size: 32             # sequences per step
+  context_length: 64         # characters per sequence (a bigram only uses 1, but every position is a training example)
+  max_steps: 3000
+  log_interval: 100
+  eval_interval: 250
+  eval_iters: 50             # validation batches averaged per evaluation
+  checkpoint_interval: 500
+  grad_clip: 1.0             # max global gradient L2 norm (null = off)
+  early_stopping:
+    enabled: false
+    patience: 4              # evaluations without improvement
+    min_delta: 0.001
+
+optimizer:
+  type: adamw                # adamw (Jackdaw's own implementation) | sgd (plain gradient descent)
+  lr: 0.01                   # a bigram table tolerates a much larger LR than a Transformer
+  betas: [0.9, 0.999]
+  eps: 1.0e-8
+  weight_decay: 0.01
+
+lr_schedule:
+  type: constant             # constant | cosine
+  warmup_steps: 0
+  min_lr: 0.001              # used by cosine
+
+generation:
+  prompt: "The "
+  max_new_tokens: 400
+  temperature: 1.0
+  top_k: null
+  seed: 7
+
+paths:
+  checkpoint_dir: checkpoints/bigram_char
+  experiment_dir: experiments/bigram_char
