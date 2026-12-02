@@ -182,7 +182,20 @@ def run_experiment(config_path: str | Path, overrides: list[str], resume: bool, 
     numels = dict((n, p.numel()) for n, p in model.named_parameters())
     fraction_changed = sum(c["fraction_changed"] * numels[n] for n, c in change.items()) / n_params
 
-    gcfg = cfg["generation"]
+    gcfg = cfg.get("generation")
+    if not isinstance(gcfg, dict):
+        raise ValueError(
+            "Missing required 'generation' configuration section in experiment config "
+            "(expected keys: max_new_tokens, temperature, top_k, seed, and prompt for text format)."
+        )
+    required_gen_keys = ["max_new_tokens", "temperature", "top_k", "seed"]
+    if data_format != "chat":
+        required_gen_keys.append("prompt")
+    missing_gen_keys = [k for k in required_gen_keys if k not in gcfg]
+    if missing_gen_keys:
+        raise ValueError(
+            f"Missing required keys in 'generation' configuration: {', '.join(missing_gen_keys)}"
+        )
     samples = {}
     if data_format == "chat":
         fmt = ChatFormat(tokenizer)

@@ -38,6 +38,12 @@ lr_schedule:
   type: cosine
   warmup_steps: 500
   min_lr: 0.00006
+generation:
+  prompt: "Once upon a time"
+  max_new_tokens: 60
+  temperature: 0.7
+  top_k: 40
+  seed: 7
 paths:
   resume_from: /kaggle/input/datasets/barokmulatu/finch-6m-step1000-checkpoint/best.pt
   checkpoint_dir: /kaggle/working/checkpoints/finch_6m_base_v1_10k
