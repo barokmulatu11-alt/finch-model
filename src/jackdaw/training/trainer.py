@@ -151,6 +151,7 @@ class Trainer:
         """Run until max_steps, early stopping, or Ctrl+C. Returns the stop reason."""
         t = self.tcfg
         max_steps = t["max_steps"]
+        stop_after_step = t.get("stop_after_step")
         early = t.get("early_stopping", {}) or {}
         B, T = t["batch_size"], t["context_length"]
         accum = int(t.get("grad_accum_steps", 1))
@@ -212,6 +213,10 @@ class Trainer:
                 if step % t["checkpoint_interval"] == 0:
                     path = self.save("latest.pt")
                     self.logger.info(f"checkpoint saved: {path}")
+                if stop_after_step is not None and step >= int(stop_after_step):
+                    self.save("latest.pt")
+                    self.logger.info(f"stop_after_step reached ({stop_after_step}); stopping cleanly")
+                    return "stop_after_step"
         except KeyboardInterrupt:
             path = self.save("latest.pt")
             self.logger.info(f"interrupted at step {self.state['step']}; state saved to {path}. Resume with --resume")
