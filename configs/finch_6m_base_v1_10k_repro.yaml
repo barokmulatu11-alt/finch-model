@@ -1,0 +1,50 @@
+experiment_name: finch_6m_base_v1_10k_repro
+seed: 1337
+data:
+  train_path: /kaggle/input/datasets/barokmulatu/finch-f6-v2-training-data/train.bin
+  val_path: /kaggle/input/datasets/barokmulatu/finch-f6-v2-training-data/val.bin
+tokenizer:
+  type: bpe
+  vocab_size: 4096
+  path: /kaggle/input/datasets/barokmulatu/finch-f6-v2-training-data/tokenizer.json
+model:
+  type: transformer
+  d_model: 256
+  n_heads: 8
+  n_layers: 6
+  context_length: 512
+  d_ff: 1024
+  dropout: 0.1
+  tie_weights: true
+  init_std: 0.02
+training:
+  device: cuda
+  precision: fp16
+  batch_size: 16
+  context_length: 512
+  max_steps: 10000
+  log_interval: 50
+  eval_interval: 250
+  eval_iters: 30
+  checkpoint_interval: 250
+  grad_clip: 1.0
+optimizer:
+  type: adamw
+  lr: 0.0006
+  betas: [0.9, 0.95]
+  eps: 1.0e-8
+  weight_decay: 0.1
+lr_schedule:
+  type: cosine
+  warmup_steps: 500
+  min_lr: 0.00006
+generation:
+  prompt: "Once upon a time"
+  max_new_tokens: 60
+  temperature: 0.7
+  top_k: 40
+  seed: 7
+paths:
+  resume_from: /kaggle/input/datasets/barokmulatu/finch-6m-step1000-checkpoint/best.pt
+  checkpoint_dir: /kaggle/working/checkpoints/finch_6m_base_v1_10k_repro
+  experiment_dir: /kaggle/working/experiments/finch_6m_base_v1_10k_repro
