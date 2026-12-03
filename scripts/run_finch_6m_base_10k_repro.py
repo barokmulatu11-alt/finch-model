@@ -128,7 +128,7 @@ def main() -> int:
     if auto_resume:
         print(f"Resuming interrupted run from {ckpt_dir / 'latest.pt'}")
 
-    rc = run_experiment(cfg, root=REPO_ROOT, resume=auto_resume)
+    rc = run_experiment(cfg_path, [], resume=auto_resume, root=REPO_ROOT)
     if rc != 0:
         return rc
 
