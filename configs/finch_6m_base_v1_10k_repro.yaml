@@ -1,12 +1,14 @@
 experiment_name: finch_6m_base_v1_10k_repro
 seed: 1337
 data:
+  format: tokens
   train_path: /kaggle/working/data/f6_v2_tokens/train.bin
   val_path: /kaggle/working/data/f6_v2_tokens/val.bin
 tokenizer:
   type: bpe
   vocab_size: 4096
   path: experiments/tokenizers/finch_chat_v1_4096_f6v2/tokenizer.json
+  sha256: f993c3f42ca32e7171531580c105c6dc7785901f4664d3c531a6b9c839a4e24b
 model:
   type: transformer
   d_model: 256
