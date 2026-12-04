@@ -57,7 +57,17 @@ def build_split(jsonl_path: Path, bin_path: Path, tokenizer, split_name: str) ->
             ids.extend(tokenizer.encode(text, add_eos=True))
 
     arr = np.frombuffer(ids, dtype=np.uint16)
-    save_tokens(bin_path, arr, {"n_documents": n_docs, "n_chars": n_chars, "n_tokens": int(len(arr))})
+    save_tokens(
+        bin_path,
+        arr,
+        {
+            "tokenizer": "experiments/tokenizers/finch_chat_v1_4096_f6v2/tokenizer.json",
+            "tokenizer_sha256": EXPECTED_TOKENIZER_SHA256,
+            "n_documents": n_docs,
+            "n_chars": n_chars,
+            "n_tokens": int(len(arr)),
+        },
+    )
     actual_sha = sha256_file(bin_path)
     exp = EXPECTED[split_name]
     assert n_docs == exp["n_documents"], f"{split_name}: n_documents {n_docs} != {exp['n_documents']}"

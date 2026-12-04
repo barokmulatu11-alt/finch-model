@@ -96,6 +96,16 @@ def preflight(cfg: dict) -> dict:
     if tok_hash != EXPECTED_TOKENIZER_SHA256:
         raise ValueError(f"Tokenizer hash mismatch: {tok_hash} != {EXPECTED_TOKENIZER_SHA256}")
 
+    for bin_path in (train_path, val_path):
+        meta_path = bin_path.with_suffix(".json")
+        if not meta_path.exists():
+            raise FileNotFoundError(f"Binary metadata missing: {meta_path}")
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        if meta.get("tokenizer_sha256") != EXPECTED_TOKENIZER_SHA256:
+            raise ValueError(
+                f"{bin_path}: metadata tokenizer_sha256={meta.get('tokenizer_sha256')!r} != {EXPECTED_TOKENIZER_SHA256!r}"
+            )
+
     ckpt_info = validate_checkpoint(resume_from, expected_min_step=1)
     gpu_available = torch.cuda.is_available()
     gpu_name = torch.cuda.get_device_name(0) if gpu_available else None
