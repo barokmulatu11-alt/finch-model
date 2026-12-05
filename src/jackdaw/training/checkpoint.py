@@ -41,7 +41,9 @@ def restore_rng_state(state: dict[str, Any], batch_generator: torch.Generator) -
     random.setstate(state["python"])
     batch_generator.set_state(state["batch"])
     if "cuda" in state and torch.cuda.is_available():
-        torch.cuda.set_rng_state_all(state["cuda"])
+        n_devices = min(len(state["cuda"]), torch.cuda.device_count())
+        for idx in range(n_devices):
+            torch.cuda.set_rng_state(state["cuda"][idx], idx)
 
 
 def save_checkpoint(path: str | Path, payload: dict[str, Any]) -> Path:

@@ -106,12 +106,15 @@ def run_experiment(config_path: str | Path, overrides: list[str], resume: bool, 
     tokenizer.save(exp_dir / "tokenizer.json")
 
     # ---- model: random initialisation from a seeded generator ----
+    if cfg.get("init_from") and cfg.get("paths", {}).get("resume_from"):
+        raise ValueError("Cannot specify both init_from and paths.resume_from in the same config")
     model = build_model(cfg["model"], tokenizer.vocab_size, generator=make_generator(cfg["seed"]))
+    random_init_fp = parameter_fingerprint(model)
     provenance = {
         "init_method": f"{cfg['model']['type']}: normal(mean=0, std={cfg['model'].get('init_std', 0.02)}) "
                        f"for weight matrices; see model docstring",
         "init_seed": cfg["seed"],
-        "init_fingerprint": parameter_fingerprint(model),
+        "init_fingerprint": random_init_fp,
         "init_stats": parameter_stats(model),
         "pretrained_weights_loaded": False,
         "created": time.strftime("%Y-%m-%d %H:%M:%S"),
@@ -153,9 +156,83 @@ def run_experiment(config_path: str | Path, overrides: list[str], resume: bool, 
 
     trainer = Trainer(model, optimizer, train_data, val_data, cfg, tokenizer.to_dict(), provenance,
                       logger, metrics, ckpt_dir)
+    resumed_from_checkpoint: str | None = None
+    resumed_from_step = 0
     if resume:
-        trainer.resume(load_checkpoint(ckpt_dir / "latest.pt"))
+        latest_payload = load_checkpoint(ckpt_dir / "latest.pt")
+        trainer.resume(latest_payload)
+        resumed_from_checkpoint = trainer.provenance.get("parent_checkpoint") or str(ckpt_dir / "latest.pt")
+        resumed_from_step = int(trainer.state["step"])
+        if resumed_from_step > 0 and parameter_fingerprint(model) == random_init_fp:
+            raise RuntimeError("Resumed checkpoint fingerprint unexpectedly matches fresh random initialization")
         logger.info(f"resumed from step {trainer.state['step']}")
+    elif cfg.get("paths", {}).get("resume_from"):
+        resume_from_rel = str(cfg["paths"]["resume_from"])
+        resume_from_path = Path(resume_from_rel)
+        if not resume_from_path.is_absolute():
+            resume_from_path = root / resume_from_path
+        if not resume_from_path.exists():
+            raise FileNotFoundError(f"resume_from checkpoint not found: {resume_from_path}")
+        parent = load_checkpoint(resume_from_path)
+        required_keys = ("model_state", "optimizer_state", "trainer_state", "rng_state", "tokenizer", "config", "provenance")
+        missing_keys = [k for k in required_keys if k not in parent]
+        if missing_keys:
+            raise ValueError(f"resume_from {resume_from_rel}: missing required full-state keys: {missing_keys}")
+        if parent["tokenizer"] != tokenizer.to_dict():
+            raise ValueError(f"resume_from {resume_from_rel}: tokenizer differs from this run's tokenizer")
+        shape_keys = ("type", "d_model", "n_heads", "n_layers", "context_length", "d_ff", "tie_weights")
+        mismatch = {k: (parent["config"]["model"].get(k), cfg["model"].get(k)) for k in shape_keys
+                    if parent["config"]["model"].get(k) != cfg["model"].get(k)}
+        if mismatch:
+            raise ValueError(f"resume_from {resume_from_rel}: architecture differs {mismatch}")
+        parent_step = int(parent["trainer_state"].get("step", -1))
+        if parent_step <= 0:
+            raise ValueError(f"resume_from {resume_from_rel}: expected checkpoint step > 0, got {parent_step}")
+        if parent_step >= tcfg["max_steps"]:
+            raise ValueError(
+                f"resume_from {resume_from_rel}: checkpoint step {parent_step} >= max_steps {tcfg['max_steps']}"
+            )
+        ref_model = build_model(cfg["model"], tokenizer.vocab_size)
+        ref_model.load_state_dict(parent["model_state"])
+        if count_parameters(ref_model) != n_params:
+            raise ValueError(
+                f"resume_from {resume_from_rel}: parameter count {count_parameters(ref_model)} != {n_params}"
+            )
+        expected_fp = parameter_fingerprint(ref_model)
+        del ref_model
+
+        trainer.resume(parent)
+        actual_fp = parameter_fingerprint(model)
+        if actual_fp != expected_fp:
+            raise RuntimeError(
+                f"resume_from {resume_from_rel}: loaded model fingerprint {actual_fp} != checkpoint {expected_fp}"
+            )
+        if actual_fp == random_init_fp:
+            raise RuntimeError(
+                f"resume_from {resume_from_rel}: model fingerprint still matches random init ({random_init_fp})"
+            )
+        if trainer.state["step"] != parent_step:
+            raise RuntimeError(f"resume_from {resume_from_rel}: trainer step {trainer.state['step']} != {parent_step}")
+        if len(optimizer.state) == 0:
+            raise RuntimeError(f"resume_from {resume_from_rel}: optimizer state was not restored")
+
+        trainer.provenance = {
+            "init_method": "resume_from: full state continuation from an earlier Jackdaw checkpoint (see parent_provenance)",
+            "parent_checkpoint": resume_from_rel,
+            "parent_sha256": file_sha256(resume_from_path),
+            "parent_step": parent_step,
+            "parent_provenance": parent["provenance"],
+            "init_fingerprint": actual_fp,
+            "pretrained_weights_loaded": False,
+            "created": time.strftime("%Y-%m-%d %H:%M:%S"),
+        }
+        for rec in trainer.state.get("history", []):
+            metrics.log(rec)
+        if not (ckpt_dir / "best.pt").exists():
+            trainer.save("best.pt")
+        resumed_from_checkpoint = resume_from_rel
+        resumed_from_step = parent_step
+        logger.info(f"resumed full state from {resume_from_rel} at step {parent_step} (fingerprint {actual_fp[:12]}...)")
 
     reason = trainer.train()
     logger.info(f"training {reason} at step {trainer.state['step']} after {trainer.state['train_seconds']:.1f}s")
@@ -248,6 +325,8 @@ def run_experiment(config_path: str | Path, overrides: list[str], resume: bool, 
             "initial_weights_reproduced_from_seed": init_reproduced,
             "provenance_chain": chain,
             "pretrained_weights_loaded": False,
+            "resumed_from_checkpoint": resumed_from_checkpoint,
+            "resumed_from_step": resumed_from_step,
             "fraction_of_parameters_changed": fraction_changed,
             "parameter_change": change,
             "loss_decreased": final["val"] < history[0]["val_loss"],

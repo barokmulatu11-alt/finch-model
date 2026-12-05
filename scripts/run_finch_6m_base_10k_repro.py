@@ -16,11 +16,14 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT / "src") not in sys.path:
     sys.path.insert(0, str(REPO_ROOT / "src"))
 
+from jackdaw.evaluation.provenance import parameter_fingerprint
 from jackdaw.models import build_model
 from jackdaw.training.checkpoint import load_checkpoint
 from jackdaw.training.experiment import run_experiment
+from jackdaw.utils.seed import make_generator
 
 EXPECTED_PARAMS = 5_918_720
+EXPECTED_STARTING_STEP = 1000
 EXPECTED_TOKENIZER_SHA256 = "f993c3f42ca32e7171531580c105c6dc7785901f4664d3c531a6b9c839a4e24b"
 EXPECTED_MODEL_CFG = {
     "type": "transformer",
@@ -34,7 +37,11 @@ EXPECTED_MODEL_CFG = {
 
 
 def sha256_file(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            h.update(chunk)
+    return h.hexdigest()
 
 
 def validate_checkpoint(
@@ -42,11 +49,25 @@ def validate_checkpoint(
     *,
     expected_min_step: int | None = None,
     expected_exact_step: int | None = None,
+    require_full_state: bool = False,
+    expected_parent_checkpoint: str | None = None,
+    expected_parent_step: int | None = None,
 ) -> dict:
     if not ckpt_path.exists():
         raise FileNotFoundError(f"Checkpoint not found: {ckpt_path}")
 
     ckpt = load_checkpoint(ckpt_path)
+    if require_full_state:
+        for req_key in ("model_state", "optimizer_state", "trainer_state", "rng_state", "tokenizer", "provenance"):
+            if req_key not in ckpt:
+                raise ValueError(f"{ckpt_path}: missing required full-state key {req_key!r}")
+        opt_state = ckpt["optimizer_state"].get("state", {})
+        if not opt_state:
+            raise ValueError(f"{ckpt_path}: optimizer_state['state'] is empty")
+        for rng_key in ("torch", "python", "batch"):
+            if rng_key not in ckpt["rng_state"]:
+                raise ValueError(f"{ckpt_path}: rng_state missing {rng_key!r}")
+
     cfg = ckpt.get("config", {})
     mcfg = cfg.get("model", {})
     for k, v in EXPECTED_MODEL_CFG.items():
@@ -64,6 +85,7 @@ def validate_checkpoint(
     n_params = sum(p.numel() for p in model.parameters())
     if n_params != EXPECTED_PARAMS:
         raise ValueError(f"{ckpt_path}: parameter count {n_params} != {EXPECTED_PARAMS}")
+    fp = parameter_fingerprint(model)
 
     step = int(ckpt.get("trainer_state", {}).get("step", -1))
     if expected_exact_step is not None and step != expected_exact_step:
@@ -71,12 +93,25 @@ def validate_checkpoint(
     if expected_min_step is not None and step < expected_min_step:
         raise ValueError(f"{ckpt_path}: global step {step} < {expected_min_step}")
 
+    prov = ckpt.get("provenance", {})
+    if expected_parent_checkpoint is not None and prov.get("parent_checkpoint") != expected_parent_checkpoint:
+        raise ValueError(
+            f"{ckpt_path}: provenance.parent_checkpoint={prov.get('parent_checkpoint')!r} != {expected_parent_checkpoint!r}"
+        )
+    if expected_parent_step is not None and prov.get("parent_step") != expected_parent_step:
+        raise ValueError(
+            f"{ckpt_path}: provenance.parent_step={prov.get('parent_step')!r} != {expected_parent_step!r}"
+        )
+
     return {
         "path": str(ckpt_path),
         "step": step,
         "parameters": n_params,
+        "fingerprint": fp,
         "tokenizer_sha256": tok_sha or "not_recorded",
         "best_val_loss": ckpt.get("trainer_state", {}).get("best_val_loss"),
+        "parent_checkpoint": prov.get("parent_checkpoint"),
+        "parent_step": prov.get("parent_step"),
     }
 
 
@@ -84,9 +119,18 @@ def preflight(cfg: dict) -> dict:
     paths = cfg["paths"]
     data_cfg = cfg["data"]
     tok_path = Path(cfg["tokenizer"]["path"])
+    if not tok_path.is_absolute():
+        tok_path = REPO_ROOT / tok_path
     train_path = Path(data_cfg["train_path"])
+    if not train_path.is_absolute():
+        train_path = REPO_ROOT / train_path
     val_path = Path(data_cfg["val_path"])
-    resume_from = Path(paths["resume_from"])
+    if not val_path.is_absolute():
+        val_path = REPO_ROOT / val_path
+    resume_from_raw = str(paths["resume_from"])
+    resume_from = Path(resume_from_raw)
+    if not resume_from.is_absolute():
+        resume_from = REPO_ROOT / resume_from
 
     for p in (tok_path, train_path, val_path, resume_from):
         if not p.exists():
@@ -106,13 +150,24 @@ def preflight(cfg: dict) -> dict:
                 f"{bin_path}: metadata tokenizer_sha256={meta.get('tokenizer_sha256')!r} != {EXPECTED_TOKENIZER_SHA256!r}"
             )
 
-    ckpt_info = validate_checkpoint(resume_from, expected_min_step=1)
+    ckpt_info = validate_checkpoint(
+        resume_from,
+        expected_exact_step=EXPECTED_STARTING_STEP,
+        require_full_state=True,
+    )
+    seed_model = build_model(cfg["model"], vocab_size=int(cfg["tokenizer"].get("vocab_size", 4096)), generator=make_generator(cfg["seed"]))
+    random_init_fp = parameter_fingerprint(seed_model)
+    if ckpt_info["fingerprint"] == random_init_fp:
+        raise ValueError("Starting checkpoint fingerprint unexpectedly matches fresh random initialization")
+
     gpu_available = torch.cuda.is_available()
     gpu_name = torch.cuda.get_device_name(0) if gpu_available else None
 
     return {
         "tokenizer_sha256": tok_hash,
+        "random_init_fingerprint": random_init_fp,
         "starting_checkpoint": ckpt_info,
+        "planned_additional_steps": int(cfg["training"]["max_steps"]) - ckpt_info["step"],
         "gpu_available": gpu_available,
         "gpu_name": gpu_name,
     }
@@ -134,6 +189,12 @@ def main() -> int:
         return 0
 
     ckpt_dir = Path(cfg["paths"]["checkpoint_dir"])
+    if not ckpt_dir.is_absolute():
+        ckpt_dir = REPO_ROOT / ckpt_dir
+    exp_dir = Path(cfg["paths"]["experiment_dir"])
+    if not exp_dir.is_absolute():
+        exp_dir = REPO_ROOT / exp_dir
+
     auto_resume = (not args.no_auto_resume) and (ckpt_dir / "latest.pt").exists()
     if auto_resume:
         print(f"Resuming interrupted run from {ckpt_dir / 'latest.pt'}")
@@ -142,8 +203,31 @@ def main() -> int:
     if rc != 0:
         return rc
 
-    latest_info = validate_checkpoint(ckpt_dir / "latest.pt", expected_exact_step=cfg["training"]["max_steps"])
-    best_info = validate_checkpoint(ckpt_dir / "best.pt", expected_min_step=1)
+    expected_parent = str(cfg["paths"]["resume_from"])
+    latest_info = validate_checkpoint(
+        ckpt_dir / "latest.pt",
+        expected_exact_step=int(cfg["training"]["max_steps"]),
+        require_full_state=True,
+        expected_parent_checkpoint=expected_parent,
+        expected_parent_step=EXPECTED_STARTING_STEP,
+    )
+    best_info = validate_checkpoint(
+        ckpt_dir / "best.pt",
+        expected_min_step=EXPECTED_STARTING_STEP,
+        require_full_state=True,
+        expected_parent_checkpoint=expected_parent,
+        expected_parent_step=EXPECTED_STARTING_STEP,
+    )
+    summary = json.loads((exp_dir / "summary.json").read_text(encoding="utf-8"))
+    ver = summary.get("verification", {})
+    chain = ver.get("provenance_chain", [])
+    if not chain or not chain[0].get("ok"):
+        raise RuntimeError(f"Parent checkpoint provenance verification failed in summary.json: {chain}")
+    if int(ver.get("resumed_from_step", 0)) < EXPECTED_STARTING_STEP:
+        raise RuntimeError(
+            f"summary.json resumed_from_step={ver.get('resumed_from_step')} < {EXPECTED_STARTING_STEP}"
+        )
+
     print("FINAL_VALIDATION_OK:", json.dumps({"latest": latest_info, "best": best_info}, indent=2))
     return 0
 

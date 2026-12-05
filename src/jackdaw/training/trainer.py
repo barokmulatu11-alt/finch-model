@@ -31,6 +31,7 @@ Evaluation
 
 from __future__ import annotations
 
+import copy
 import math
 import time
 from pathlib import Path
@@ -108,14 +109,35 @@ class Trainer:
             "provenance": self.provenance,
         })
 
+    def _sync_optimizer_hyperparams(self) -> None:
+        opt_cfg = self.cfg.get("optimizer", {})
+        target_wd = opt_cfg.get("weight_decay", 0.0)
+        for group in self.optimizer.param_groups:
+            has_2d = any(p.dim() >= 2 for p in group["params"])
+            group["weight_decay"] = target_wd if has_2d else 0.0
+            if "betas" in group and "betas" in opt_cfg:
+                group["betas"] = tuple(opt_cfg["betas"])
+            if "eps" in group and "eps" in opt_cfg:
+                group["eps"] = opt_cfg["eps"]
+
     def resume(self, payload: dict) -> None:
         if payload["tokenizer"] != self.tokenizer_state:
             raise ValueError("Checkpoint tokenizer differs from the current one; refusing to resume")
+        if payload.get("config", {}).get("model") and self.cfg.get("model"):
+            shape_keys = ("type", "d_model", "n_heads", "n_layers", "context_length", "d_ff", "tie_weights")
+            mismatch = {
+                k: (payload["config"]["model"].get(k), self.cfg["model"].get(k))
+                for k in shape_keys
+                if payload["config"]["model"].get(k) != self.cfg["model"].get(k)
+            }
+            if mismatch:
+                raise ValueError(f"Checkpoint architecture differs from current config: {mismatch}")
         self.model.load_state_dict(payload["model_state"])
         self.optimizer.load_state_dict(payload["optimizer_state"])
-        self.state = payload["trainer_state"]
+        self._sync_optimizer_hyperparams()
+        self.state = copy.deepcopy(payload["trainer_state"])
         restore_rng_state(payload["rng_state"], self.batch_generator)
-        self.provenance = payload["provenance"]
+        self.provenance = copy.deepcopy(payload["provenance"])
 
     # ---- evaluation ----------------------------------------------------
     @torch.no_grad()
