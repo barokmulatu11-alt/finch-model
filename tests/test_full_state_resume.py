@@ -254,6 +254,32 @@ class TestFullStateResume(unittest.TestCase):
             with self.assertRaises(ValueError):
                 run_experiment(arch_path, [], False, root)
 
+    def test_auto_resume_guard_rejects_stale_or_unrelated_checkpoint(self):
+        import sys
+        sys.path.insert(0, str(REPO_ROOT / "scripts"))
+        from run_finch_6m_base_10k_repro import validate_checkpoint
+
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            root = Path(tmp)
+            self._prepare_workspace(root)
+
+            # Create a scratch-run checkpoint (no parent_checkpoint) at step 10
+            scratch_cfg = _base_cfg()
+            scratch_cfg["training"]["max_steps"] = 10
+            scratch_cfg["paths"] = {"checkpoint_dir": "ckpt_scratch", "experiment_dir": "exp_scratch"}
+            scratch_path = root / "scratch.yaml"
+            scratch_path.write_text(yaml.safe_dump(scratch_cfg), encoding="utf-8")
+            self.assertEqual(run_experiment(scratch_path, [], False, root), 0)
+
+            with self.assertRaises(ValueError):
+                validate_checkpoint(
+                    root / "ckpt_scratch" / "latest.pt",
+                    expected_min_step=10,
+                    require_full_state=True,
+                    expected_parent_checkpoint="ckpt_1k/best.pt",
+                    expected_parent_step=10,
+                )
+
 
 if __name__ == "__main__":
     unittest.main()

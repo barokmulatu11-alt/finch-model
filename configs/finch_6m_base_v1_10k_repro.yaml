@@ -1,4 +1,4 @@
-experiment_name: finch_6m_base_v1_10k_repro
+experiment_name: finch_6m_base_v1_10k_from_1k
 seed: 1337
 data:
   format: tokens
@@ -48,5 +48,5 @@ generation:
   seed: 7
 paths:
   resume_from: /kaggle/input/datasets/barokmulatu/finch-6m-step1000-checkpoint/best.pt
-  checkpoint_dir: /kaggle/working/checkpoints/finch_6m_base_v1_10k_repro
-  experiment_dir: /kaggle/working/experiments/finch_6m_base_v1_10k_repro
+  checkpoint_dir: /kaggle/working/checkpoints/finch_6m_base_v1_10k_from_1k
+  experiment_dir: /kaggle/working/experiments/finch_6m_base_v1_10k_from_1k

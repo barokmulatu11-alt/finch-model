@@ -197,7 +197,19 @@ def main() -> int:
 
     auto_resume = (not args.no_auto_resume) and (ckpt_dir / "latest.pt").exists()
     if auto_resume:
-        print(f"Resuming interrupted run from {ckpt_dir / 'latest.pt'}")
+        latest_info = validate_checkpoint(
+            ckpt_dir / "latest.pt",
+            expected_min_step=EXPECTED_STARTING_STEP,
+            require_full_state=True,
+            expected_parent_checkpoint=str(cfg["paths"]["resume_from"]),
+            expected_parent_step=EXPECTED_STARTING_STEP,
+        )
+        if latest_info["step"] >= int(cfg["training"]["max_steps"]):
+            raise ValueError(
+                f"Existing {ckpt_dir / 'latest.pt'} is already at step {latest_info['step']} "
+                f"(>= max_steps {cfg['training']['max_steps']}); refusing stale resume."
+            )
+        print(f"Resuming interrupted run from {ckpt_dir / 'latest.pt'} (step {latest_info['step']})")
 
     rc = run_experiment(cfg_path, [], resume=auto_resume, root=REPO_ROOT)
     if rc != 0:
