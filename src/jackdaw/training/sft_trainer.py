@@ -135,14 +135,15 @@ class SFTTrainer:
         scaler = torch.amp.GradScaler("cuda", enabled=use_fp16)
 
         while self.step < self.max_steps:
-            lr = learning_rate_at(
-                self.step,
-                self.base_lr,
-                {"type": "cosine", "warmup_steps": self.warmup_steps, "min_lr": self.min_lr},
-                self.max_steps,
-            )
-            for group in self.optimizer.param_groups:
-                group["lr"] = lr
+            if self.warmup_steps > 0 or self.min_lr > 0.0:
+                lr = learning_rate_at(
+                    self.step,
+                    self.base_lr,
+                    {"type": "cosine", "warmup_steps": self.warmup_steps, "min_lr": self.min_lr},
+                    self.max_steps,
+                )
+                for group in self.optimizer.param_groups:
+                    group["lr"] = lr
 
             batch = [self.rng.choice(self.train_examples) for _ in range(min(self.batch_size, len(self.train_examples)))]
             x, y = collate_sft_batch(batch, self.tokenizer, self.model.context_length)
