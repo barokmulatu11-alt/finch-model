@@ -120,40 +120,43 @@ def main() -> None:
     model, tok, _ = load_trained_model(args.base_checkpoint)
     model = model.to(device)
 
-    base_eval = evaluate_suite(model, tok, device)
-    (args.reports_dir / "base_evaluation.json").write_text(json.dumps(base_eval, indent=2), encoding="utf-8")
+    summary = None
+    if not args.eval_only:
+        base_eval = evaluate_suite(model, tok, device)
+        (args.reports_dir / "base_evaluation.json").write_text(json.dumps(base_eval, indent=2), encoding="utf-8")
 
-    train_ex = load_sft_jsonl(args.train_jsonl)
-    val_ex = load_sft_jsonl(args.val_jsonl)
+        train_ex = load_sft_jsonl(args.train_jsonl)
+        val_ex = load_sft_jsonl(args.val_jsonl)
 
-    opt = torch.optim.AdamW(
-        model.parameters(),
-        lr=float(sft_cfg.get("lr", 1e-4)),
-        weight_decay=float(sft_cfg.get("weight_decay", 0.01)),
-    )
-    trainer = SFTTrainer(
-        model=model,
-        optimizer=opt,
-        tokenizer=tok,
-        train_examples=train_ex,
-        val_examples=val_ex,
-        checkpoint_dir=args.output_dir,
-        metrics_path=args.reports_dir / "training_metrics.jsonl",
-        batch_size=int(sft_cfg.get("batch_size", 16)),
-        max_steps=int(sft_cfg.get("max_steps", 200)),
-        eval_interval=int(sft_cfg.get("eval_interval", 25)),
-        grad_clip=float(sft_cfg.get("grad_clip", 1.0)),
-        seed=seed,
-    )
-    summary = trainer.train()
-    (args.reports_dir / "pilot_summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
+        opt = torch.optim.AdamW(
+            model.parameters(),
+            lr=float(sft_cfg.get("lr", 1e-4)),
+            weight_decay=float(sft_cfg.get("weight_decay", 0.01)),
+        )
+        trainer = SFTTrainer(
+            model=model,
+            optimizer=opt,
+            tokenizer=tok,
+            train_examples=train_ex,
+            val_examples=val_ex,
+            checkpoint_dir=args.output_dir,
+            metrics_path=args.reports_dir / "training_metrics.jsonl",
+            batch_size=int(sft_cfg.get("batch_size", 16)),
+            max_steps=int(sft_cfg.get("max_steps", 200)),
+            eval_interval=int(sft_cfg.get("eval_interval", 25)),
+            grad_clip=float(sft_cfg.get("grad_clip", 1.0)),
+            seed=seed,
+        )
+        summary = trainer.train()
+        (args.reports_dir / "pilot_summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
 
-    # Reload saved step-200 checkpoint from disk
-    pilot_model, pilot_tok, _ = load_trained_model(args.output_dir / "latest.pt")
-    pilot_model = pilot_model.to(device)
-    pilot_eval = evaluate_suite(pilot_model, pilot_tok, device)
+    eval_ckpt_path = args.output_dir / ("best.pt" if (args.output_dir / "best.pt").exists() else "latest.pt")
+    pilot_ckpt = torch.load(eval_ckpt_path, map_location="cpu", weights_only=True)
+    model.load_state_dict(pilot_ckpt["model_state"])
+    model = model.to(device)
+    pilot_eval = evaluate_suite(model, tok, device)
     (args.reports_dir / "pilot_evaluation.json").write_text(json.dumps(pilot_eval, indent=2), encoding="utf-8")
-    print(json.dumps({"summary": summary, "eval_count": len(pilot_eval)}, indent=2))
+    print(json.dumps({"summary": summary, "eval_ckpt": str(eval_ckpt_path), "eval_count": len(pilot_eval)}, indent=2))
 
 
 if __name__ == "__main__":
