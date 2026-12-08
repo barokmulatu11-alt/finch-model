@@ -59,6 +59,8 @@ class SFTTrainer:
 
     def _compute_masked_loss(self, examples: Sequence[SFTExample]) -> float:
         x, y = collate_sft_batch(examples, self.tokenizer, self.model.context_length)
+        device = next(self.model.parameters()).device
+        x, y = x.to(device), y.to(device)
         logits, _ = self.model(x)
         loss = F.cross_entropy(
             logits.reshape(-1, self.model.vocab_size),
@@ -111,6 +113,8 @@ class SFTTrainer:
         while self.step < self.max_steps:
             batch = [self.rng.choice(self.train_examples) for _ in range(min(self.batch_size, len(self.train_examples)))]
             x, y = collate_sft_batch(batch, self.tokenizer, self.model.context_length)
+            device = next(self.model.parameters()).device
+            x, y = x.to(device), y.to(device)
 
             self.optimizer.zero_grad(set_to_none=True)
             logits, _ = self.model(x)
