@@ -14,6 +14,7 @@ from jackdaw.data.sft_dataset import SFTExample, collate_sft_batch
 from jackdaw.tokenizer.bpe import BPETokenizer
 from jackdaw.tokenizer.chat_format import IGNORE_INDEX, TOKENIZER_VERSION
 from jackdaw.training.checkpoint import capture_rng_state, restore_rng_state, save_checkpoint
+from jackdaw.training.optimizer import learning_rate_at
 from jackdaw.training.trainer import clip_gradients
 
 
@@ -38,6 +39,9 @@ class SFTTrainer:
         eval_interval: int = 25,
         grad_clip: float | None = 1.0,
         seed: int = 1337,
+        warmup_steps: int = 0,
+        min_lr: float = 0.0,
+        precision: str = "fp32",
     ) -> None:
         self.model = model
         self.optimizer = optimizer
@@ -51,6 +55,10 @@ class SFTTrainer:
         self.eval_interval = eval_interval
         self.grad_clip = grad_clip
         self.seed = seed
+        self.warmup_steps = warmup_steps
+        self.min_lr = min_lr
+        self.precision = precision.lower()
+        self.base_lr = float(optimizer.param_groups[0]["lr"])
         self.step = 0
         self.best_val_loss = float("inf")
         self.rng = random.Random(seed)
@@ -89,6 +97,18 @@ class SFTTrainer:
                 "step": self.step,
                 "best_val_loss": self.best_val_loss,
                 "tokenizer_version": TOKENIZER_VERSION,
+                "tokenizer": self.tokenizer.to_dict(),
+                "config": {
+                    "model": {
+                        "type": "transformer",
+                        "d_model": getattr(self.model, "d_model", 256),
+                        "n_heads": getattr(self.model, "n_heads", 8),
+                        "n_layers": getattr(self.model, "n_layers", 6),
+                        "context_length": getattr(self.model, "context_length", 512),
+                        "d_ff": getattr(self.model, "d_ff", 4 * getattr(self.model, "d_model", 256)),
+                        "tie_weights": getattr(self.model, "tie_weights", True),
+                    }
+                },
                 "rng_state": capture_rng_state(self.torch_rng),
                 "py_rng_state": self.rng.getstate(),
             },
@@ -110,22 +130,38 @@ class SFTTrainer:
         last_train_loss = 0.0
         last_val_loss = float("nan")
 
+        device = next(self.model.parameters()).device
+        use_fp16 = self.precision == "fp16" and device.type == "cuda"
+        scaler = torch.amp.GradScaler("cuda", enabled=use_fp16)
+
         while self.step < self.max_steps:
+            lr = learning_rate_at(
+                self.step,
+                self.base_lr,
+                {"type": "cosine", "warmup_steps": self.warmup_steps, "min_lr": self.min_lr},
+                self.max_steps,
+            )
+            for group in self.optimizer.param_groups:
+                group["lr"] = lr
+
             batch = [self.rng.choice(self.train_examples) for _ in range(min(self.batch_size, len(self.train_examples)))]
             x, y = collate_sft_batch(batch, self.tokenizer, self.model.context_length)
-            device = next(self.model.parameters()).device
             x, y = x.to(device), y.to(device)
 
             self.optimizer.zero_grad(set_to_none=True)
-            logits, _ = self.model(x)
-            loss = F.cross_entropy(
-                logits.reshape(-1, self.model.vocab_size),
-                y.reshape(-1),
-                ignore_index=IGNORE_INDEX,
-            )
-            loss.backward()
+            with torch.amp.autocast("cuda", dtype=torch.float16, enabled=use_fp16):
+                logits, _ = self.model(x)
+                loss = F.cross_entropy(
+                    logits.reshape(-1, self.model.vocab_size),
+                    y.reshape(-1),
+                    ignore_index=IGNORE_INDEX,
+                )
+            scaler.scale(loss).backward()
+            if scaler.is_enabled():
+                scaler.unscale_(self.optimizer)
             grad_norm = clip_gradients(self.model.parameters(), self.grad_clip)
-            self.optimizer.step()
+            scaler.step(self.optimizer)
+            scaler.update()
 
             self.step += 1
             last_train_loss = float(loss.item())
