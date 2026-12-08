@@ -102,6 +102,7 @@ def main() -> None:
     parser.add_argument("--val-jsonl", type=Path, required=True)
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--reports-dir", type=Path, required=True)
+    parser.add_argument("--eval-only", action="store_true")
     args = parser.parse_args()
 
     sft_cfg = {}
