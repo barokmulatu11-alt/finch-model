@@ -1,0 +1,53 @@
+experiment_name: finch_30m_base_v1
+seed: 1337
+data:
+  format: tokens
+  train_path: /kaggle/working/data/f6_v2_tokens/train.bin
+  val_path: /kaggle/working/data/f6_v2_tokens/val.bin
+tokenizer:
+  type: bpe
+  vocab_size: 4096
+  path: experiments/tokenizers/finch_chat_v1_4096_f6v2/tokenizer.json
+  sha256: f993c3f42ca32e7171531580c105c6dc7785901f4664d3c531a6b9c839a4e24b
+model:
+  type: transformer
+  d_model: 512
+  n_heads: 8
+  n_layers: 8
+  context_length: 1024
+  d_ff: 2048
+  dropout: 0.1
+  tie_weights: true
+  init_std: 0.02
+  attention: sdpa
+training:
+  device: cuda
+  precision: fp16
+  batch_size: 8
+  grad_accum_steps: 4
+  context_length: 1024
+  max_steps: 10000
+  log_interval: 50
+  eval_interval: 250
+  eval_iters: 30
+  checkpoint_interval: 250
+  grad_clip: 1.0
+optimizer:
+  type: adamw
+  lr: 0.0004
+  betas: [0.9, 0.95]
+  eps: 1.0e-8
+  weight_decay: 0.1
+lr_schedule:
+  type: cosine
+  warmup_steps: 500
+  min_lr: 0.00004
+generation:
+  prompt: "Once upon a time"
+  max_new_tokens: 60
+  temperature: 0.7
+  top_k: 40
+  seed: 7
+paths:
+  checkpoint_dir: /kaggle/working/checkpoints/finch_30m_base_v1
+  experiment_dir: /kaggle/working/experiments/finch_30m_base_v1
