@@ -107,7 +107,8 @@ def main() -> None:
     args.reports_dir.mkdir(parents=True, exist_ok=True)
 
     device = "cuda" if torch.cuda.is_available() else "cpu"
-    model, tok, _ = load_trained_model(args.base_checkpoint, device=device)
+    model, tok, _ = load_trained_model(args.base_checkpoint)
+    model = model.to(device)
 
     base_eval = evaluate_suite(model, tok, device)
     (args.reports_dir / "base_evaluation.json").write_text(json.dumps(base_eval, indent=2), encoding="utf-8")
@@ -134,7 +135,8 @@ def main() -> None:
     (args.reports_dir / "pilot_summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
 
     # Reload saved step-200 checkpoint from disk
-    pilot_model, pilot_tok, _ = load_trained_model(args.output_dir / "latest.pt", device=device)
+    pilot_model, pilot_tok, _ = load_trained_model(args.output_dir / "latest.pt")
+    pilot_model = pilot_model.to(device)
     pilot_eval = evaluate_suite(pilot_model, pilot_tok, device)
     (args.reports_dir / "pilot_evaluation.json").write_text(json.dumps(pilot_eval, indent=2), encoding="utf-8")
     print(json.dumps({"summary": summary, "eval_count": len(pilot_eval)}, indent=2))

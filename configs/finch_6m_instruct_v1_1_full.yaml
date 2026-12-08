@@ -1,0 +1,24 @@
+experiment_name: finch_6m_instruct_v1_1_full
+seed: 42
+model:
+  type: transformer
+  d_model: 256
+  n_heads: 8
+  n_layers: 6
+  context_length: 512
+  d_ff: 1024
+  dropout: 0.1
+  tie_weights: true
+  init_std: 0.02
+sft:
+  max_steps: 3500
+  lr: 0.0001
+  warmup_steps: 100
+  min_lr: 0.00001
+  batch_size: 16
+  context_length: 512
+  eval_interval: 250
+  checkpoint_interval: 250
+  precision: fp16
+  weight_decay: 0.01
+  grad_clip: 1.0
