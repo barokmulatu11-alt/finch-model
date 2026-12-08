@@ -96,12 +96,21 @@ def evaluate_suite(model, tok, device: str, max_new: int = 80) -> list[dict]:
 
 def main() -> None:
     parser = argparse.ArgumentParser()
+    parser.add_argument("--config", type=Path, default=None)
     parser.add_argument("--base-checkpoint", type=Path, required=True)
     parser.add_argument("--train-jsonl", type=Path, required=True)
     parser.add_argument("--val-jsonl", type=Path, required=True)
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--reports-dir", type=Path, required=True)
     args = parser.parse_args()
+
+    sft_cfg = {}
+    seed = 42
+    if args.config is not None:
+        import yaml
+        full_cfg = yaml.safe_load(args.config.read_text(encoding="utf-8"))
+        sft_cfg = full_cfg.get("sft", {})
+        seed = int(full_cfg.get("seed", 42))
 
     args.output_dir.mkdir(parents=True, exist_ok=True)
     args.reports_dir.mkdir(parents=True, exist_ok=True)
@@ -116,7 +125,11 @@ def main() -> None:
     train_ex = load_sft_jsonl(args.train_jsonl)
     val_ex = load_sft_jsonl(args.val_jsonl)
 
-    opt = torch.optim.AdamW(model.parameters(), lr=1e-4, weight_decay=0.01)
+    opt = torch.optim.AdamW(
+        model.parameters(),
+        lr=float(sft_cfg.get("lr", 1e-4)),
+        weight_decay=float(sft_cfg.get("weight_decay", 0.01)),
+    )
     trainer = SFTTrainer(
         model=model,
         optimizer=opt,
@@ -125,11 +138,11 @@ def main() -> None:
         val_examples=val_ex,
         checkpoint_dir=args.output_dir,
         metrics_path=args.reports_dir / "training_metrics.jsonl",
-        batch_size=16,
-        max_steps=200,
-        eval_interval=25,
-        grad_clip=1.0,
-        seed=42,
+        batch_size=int(sft_cfg.get("batch_size", 16)),
+        max_steps=int(sft_cfg.get("max_steps", 200)),
+        eval_interval=int(sft_cfg.get("eval_interval", 25)),
+        grad_clip=float(sft_cfg.get("grad_clip", 1.0)),
+        seed=seed,
     )
     summary = trainer.train()
     (args.reports_dir / "pilot_summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
