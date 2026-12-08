@@ -24,6 +24,7 @@ def main() -> int:
         raise RuntimeError("CUDA GPU is required for Kaggle 30M benchmark")
 
     device = torch.device("cuda:0")
+    torch.cuda.init()
     torch.cuda.reset_peak_memory_stats(device)
 
     mcfg = {
